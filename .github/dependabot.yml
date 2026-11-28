@@ -1,10 +1,101 @@
 version: 2
 updates:
+  # ---------------------------------------------------------------------------
+  # Gradle - the single root build (build.gradle, no subprojects in
+  # settings.gradle). Covers the 'dependencies' block, the 'plugins' block and
+  # the Gradle wrapper.
+  # ---------------------------------------------------------------------------
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
       interval: "daily"
-    allow:
-      - dependency-name: "org.apache.kafka:*"
-      - dependency-name: "com.solacesystems:*"
-      - dependency-name: "io.netty:*"
+    # Same as Dependabot's default, written out so the bound on the first run
+    # after the allow-list removal (DATAGO-154630) is visible. Security updates
+    # have their own separate cap and are not limited by this.
+    open-pull-requests-limit: 5
+    #
+    # There is deliberately NO 'allow' block. Please do not add one back.
+    #
+    # Until DATAGO-154630 this entry allowed only "org.apache.kafka:*",
+    # "com.solacesystems:*" and "io.netty:*". 'allow' REPLACES the default of
+    # watching every dependency, so everything else in build.gradle got no
+    # version updates at all: the testcontainers, log4j, assertj, junit and
+    # mockito BOMs, gson, commons-io, commons-lang3, commons-configuration2,
+    # commons-beanutils, okhttp, awaitility, junit-pioneer,
+    # pubsubplus-junit-jupiter, slf4j-api, the three Gradle plugins and the
+    # Gradle wrapper. Every one of those was bumped by hand or not at all.
+    # io.netty was added to the list by hand in #81 (DATAGO-100074) - exactly
+    # the per-dependency upkeep an allow-list demands and that quietly lapses.
+    #
+    # 'allow' does not gate security updates on github.com anyway. Volume is
+    # bounded instead by the limit above, the major-version 'ignore' and the
+    # 'cooldown' below, none of which go stale when a dependency is added.
+    #
+    ignore:
+      # Major bumps are deliberate, ticket-tracked migrations, not bot work.
+      # In this repo in particular: Kafka 4.x changes the Connect runtime this
+      # connector is deployed into, and slf4j-api is held on 1.7.x on purpose to
+      # match Kafka Connect (see the comment on it in build.gradle).
+      #
+      # 'update-types' is used ALONE and deliberately: on its own it affects
+      # version updates only, so a security fix that only exists as a major
+      # release still opens a PR. Adding a 'versions' key to this same rule
+      # would suppress security updates too. Do not add one.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    cooldown:
+      # Soak third-party releases 3 days before proposing them. Solace's own
+      # artifacts (sol-jcsmp, pubsubplus-junit-jupiter) are excluded and
+      # adopted on sight.
+      #
+      # Two things to know before editing:
+      # 1. Cooldown only soaks when a *-days value is set. An 'exclude' on its
+      #    own does nothing at all.
+      # 2. Cooldown applies to VERSION updates only, never security updates. A
+      #    security PR opens immediately whatever is set here.
+      default-days: 3
+      exclude:
+        # No colon, so this spans com.solacesystems (sol-jcsmp) and
+        # com.solace.test.integration (pubsubplus-junit-jupiter) in one pattern.
+        - "com.solace*"
+
+  # ---------------------------------------------------------------------------
+  # GitHub Actions
+  #
+  # Added in DATAGO-154630. Every third-party action in .github/workflows was
+  # pinned to a commit SHA in #116 (DATAGO-154169), which is correct - and is
+  # exactly why this entry is needed: a SHA pin is frozen until something
+  # rewrites it. Dependabot understands the 'uses: owner/repo@<sha> # vX'
+  # idiom and rewrites both the SHA and the comment.
+  #
+  # "/" covers .github/workflows. There is no .github/actions directory today;
+  # if composite actions are added there, switch to 'directories' with
+  # "/.github/actions/*" as well.
+  #
+  # No semver-major 'ignore' here on purpose: action majors are routine, and
+  # the SHA pin is what provides the safety.
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # SolaceDev/solace-public-workflows (the reusable SCA workflow and the
+      # cicd-helper action) is kept current by Renovate on
+      # renovate/solace-reusable-workflowaction-updates branches (#117, #122),
+      # and the reusable workflow is tracked by branch on purpose (#121).
+      # Ignored here so the two bots do not open competing PRs for the same
+      # pin. If Renovate stops covering it, delete this rule.
+      - dependency-name: "SolaceDev/solace-public-workflows*"
+    groups:
+      # One PR per week for all action bumps; version-updates and
+      # security-updates cannot share a group, so the pattern is declared twice.
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
